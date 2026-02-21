@@ -1,0 +1,27 @@
+{
+  "name": "crystaltone",
+  "version": "1.0.0",
+  "description": "CrystalTone - Sonic Crystallography Platform. See Your Sound, Heal Your Frequency.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node index.js",
+    "preview": "node index.js"
+  },
+  "keywords": [
+    "frequency",
+    "solfeggio",
+    "cymatics",
+    "emoto",
+    "visualization",
+    "3d"
+  ],
+  "author": "Pyno, Nocturnal Cloud",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.0"
+  }
+}

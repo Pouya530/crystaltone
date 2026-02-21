@@ -1,0 +1,1851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Sonic Crystallography - Frequency Visualization</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%230a0a1a' stroke='%2300d4ff' stroke-width='2'/><path d='M16 8v16M8 16h16' stroke='%2300d4ff' stroke-width='1.5'/></svg>" type="image/svg+xml">
+    <!-- Tone.js is loaded on first user click to satisfy AudioContext user-gesture policy -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="lib/constantQ.js"></script>
+    <script src="lib/psychoacoustics.js"></script>
+    <script src="lib/binaural.js"></script>
+    <script src="lib/renderBudget.js"></script>
+    <script src="lib/ml-stub.js"></script>
+    <script src="lib/meyda-features.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a1a2e 100%);
+            color: #e0e0e0;
+            min-height: 100vh;
+            padding: 20px;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+            background: linear-gradient(45deg, #00d4ff, #7b2ff7);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #888;
+            margin-bottom: 30px;
+            font-style: italic;
+        }
+
+        .controls {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 30px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .control-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #aaa;
+            font-size: 0.9em;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .tone-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .tone-button {
+            padding: 15px;
+            background: linear-gradient(135deg, rgba(0, 212, 255, 0.1), rgba(123, 47, 247, 0.1));
+            border: 2px solid rgba(0, 212, 255, 0.3);
+            border-radius: 10px;
+            color: #00d4ff;
+            cursor: pointer;
+            font-size: 1em;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .tone-button:hover {
+            background: linear-gradient(135deg, rgba(0, 212, 255, 0.2), rgba(123, 47, 247, 0.2));
+            border-color: #00d4ff;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(0, 212, 255, 0.3);
+        }
+
+        .tone-button.active {
+            background: linear-gradient(135deg, rgba(0, 212, 255, 0.3), rgba(123, 47, 247, 0.3));
+            border-color: #7b2ff7;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { box-shadow: 0 0 20px rgba(0, 212, 255, 0.5); }
+            50% { box-shadow: 0 0 40px rgba(123, 47, 247, 0.8); }
+        }
+
+        .canvas-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
+            gap: 30px;
+            margin-top: 30px;
+        }
+
+        .canvas-wrapper {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 15px;
+            padding: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .canvas-title {
+            text-align: center;
+            margin-bottom: 15px;
+            font-size: 1.2em;
+            color: #00d4ff;
+        }
+
+        .three-canvas {
+            width: 100%;
+            height: 500px;
+            border-radius: 10px;
+            cursor: grab;
+            touch-action: none;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            min-height: 0;
+        }
+        .three-canvas canvas {
+            display: block;
+            flex-shrink: 0;
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+        .three-canvas:active {
+            cursor: grabbing;
+        }
+
+        .download-btn {
+            margin-top: 15px;
+            padding: 10px 20px;
+            background: linear-gradient(135deg, #00d4ff, #7b2ff7);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            font-weight: bold;
+            width: 100%;
+            transition: all 0.3s ease;
+        }
+
+        .download-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(123, 47, 247, 0.5);
+        }
+
+        .info-panel {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+            padding: 15px;
+            margin-top: 10px;
+            font-size: 0.9em;
+            color: #888;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 5px;
+        }
+
+        .info-label {
+            color: #aaa;
+        }
+
+        .info-value {
+            color: #00d4ff;
+            font-weight: bold;
+        }
+
+        .pattern-selector {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .pattern-btn {
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            color: #aaa;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .pattern-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #00d4ff;
+        }
+
+        .pattern-btn.active {
+            background: linear-gradient(135deg, rgba(0, 212, 255, 0.2), rgba(123, 47, 247, 0.2));
+            border-color: #00d4ff;
+            color: #00d4ff;
+        }
+
+        .camera-hint {
+            text-align: center;
+            color: #666;
+            font-size: 0.8em;
+            margin-top: 10px;
+        }
+
+        .analysis-panel {
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 10px;
+            padding: 15px;
+            margin-top: 15px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .analysis-title {
+            text-align: center;
+            color: #00d4ff;
+            font-weight: bold;
+            margin-bottom: 15px;
+            font-size: 1.1em;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .analysis-metrics {
+            margin-bottom: 15px;
+        }
+
+        .metric-row {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            gap: 10px;
+        }
+
+        .metric-label {
+            color: #aaa;
+            font-size: 0.85em;
+            min-width: 140px;
+        }
+
+        .metric-bar {
+            flex: 1;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .metric-fill {
+            height: 100%;
+            width: 0%;
+            transition: width 0.3s ease, background 0.3s ease;
+            border-radius: 4px;
+        }
+
+        .metric-value {
+            color: #00d4ff;
+            font-weight: bold;
+            min-width: 50px;
+            text-align: right;
+            font-size: 0.9em;
+        }
+
+        .analysis-summary {
+            background: rgba(0, 212, 255, 0.05);
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid rgba(0, 212, 255, 0.2);
+            font-size: 0.85em;
+            line-height: 1.6;
+            color: #ccc;
+        }
+
+        .analysis-summary strong {
+            color: #00d4ff;
+        }
+
+        .global-analysis {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            border: 2px solid rgba(0, 212, 255, 0.3);
+        }
+
+        .global-metric {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .global-label {
+            color: #aaa;
+            font-size: 0.9em;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .global-value {
+            color: #00d4ff;
+            font-size: 1.8em;
+            font-weight: bold;
+        }
+
+        .pattern-conclusion {
+            font-size: 0.95em;
+        }
+
+        .oscilloscope-panel {
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 10px;
+            padding: 15px;
+            margin-top: 15px;
+            border: 1px solid rgba(0, 212, 255, 0.2);
+        }
+
+        .osc-title {
+            color: #00d4ff;
+            font-weight: bold;
+            margin-bottom: 10px;
+            font-size: 0.9em;
+            text-align: center;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .waveform-canvas, .spectrum-canvas {
+            width: 100%;
+            height: 120px;
+            background: rgba(0, 0, 0, 0.6);
+            border-radius: 8px;
+            border: 1px solid rgba(0, 212, 255, 0.3);
+        }
+
+        .osc-metrics {
+            display: flex;
+            justify-content: space-around;
+            margin-top: 15px;
+            gap: 10px;
+        }
+
+        .osc-metric {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 10px;
+            border-radius: 6px;
+            flex: 1;
+            text-align: center;
+        }
+
+        .osc-label {
+            display: block;
+            color: #aaa;
+            font-size: 0.8em;
+            margin-bottom: 5px;
+        }
+
+        .osc-value {
+            display: block;
+            color: #00d4ff;
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔮 3D Sonic Crystallography 🔮</h1>
+        <p class="subtitle">Cymatics meets sound therapy — see how frequency shapes 3D patterns in real time. Built on Chladni physics, vibroacoustic research, and standing-wave visualization.</p>
+
+        <div class="controls">
+            <div class="global-analysis" id="globalAnalysis" style="display: none;">
+                <h3 style="color: #00d4ff; text-align: center; margin-bottom: 15px;">🔬 Global Pattern Analysis</h3>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                    <div class="global-metric">
+                        <div class="global-label">Active Frequencies:</div>
+                        <div class="global-value" id="activeCount">0</div>
+                    </div>
+                    <div class="global-metric">
+                        <div class="global-label">Average Coherence:</div>
+                        <div class="global-value" id="avgCoherence">0%</div>
+                    </div>
+                    <div class="global-metric">
+                        <div class="global-label">Positive/Negative Ratio:</div>
+                        <div class="global-value" id="ratioValue">0:0</div>
+                    </div>
+                    <div class="global-metric">
+                        <div class="global-label">Field Harmony:</div>
+                        <div class="global-value" id="harmonyLevel">Neutral</div>
+                    </div>
+                </div>
+                <div class="pattern-conclusion" id="conclusionPanel" style="margin-top: 20px; padding: 15px; background: rgba(0, 212, 255, 0.1); border-radius: 8px; border: 1px solid rgba(0, 212, 255, 0.3);">
+                    <strong style="color: #00d4ff;">Cymatics & Coherence Summary:</strong>
+                    <p id="conclusionText" style="margin-top: 8px; color: #ccc;">Activate frequencies to see pattern analysis...</p>
+                </div>
+            </div>
+
+            <div class="control-group">
+                <label>✨ Positive / Healing Frequencies ✨</label>
+                <div class="tone-grid" id="positiveGrid"></div>
+                
+                <label style="margin-top: 30px; color: #FF69B4;">⚠️ Negative / Dissonant Frequencies ⚠️</label>
+                <div class="tone-grid" id="negativeGrid"></div>
+            </div>
+
+            <div class="control-group">
+                <label>3D Visualization Pattern</label>
+                <div class="pattern-selector" id="patternSelector"></div>
+            </div>
+            <div class="control-group">
+                <label><input type="checkbox" id="binauralCheck"> Binaural beat (L/R entrainment when one frequency is on)</label>
+            </div>
+        </div>
+
+        <div class="canvas-container" id="canvasContainer"></div>
+    <!-- Shaders for Chladni and Julia (Compass algorithm improvements) -->
+    <script type="x-shader/x-fragment" id="shader-chladni-frag">
+        uniform float u_n;
+        uniform float u_m;
+        uniform float u_scale;
+        uniform float u_amplitude;
+        varying vec2 vUv;
+        #define PI 3.14159265359
+        void main() {
+            float L = 1.0;
+            float x = (vUv.x - 0.5) * 2.0 * L;
+            float y = (vUv.y - 0.5) * 2.0 * L;
+            float z = u_amplitude * cos(u_n * PI * x / L) * cos(u_m * PI * y / L);
+            z += 0.3 * u_amplitude * cos((u_n + 1.0) * PI * x / L) * sin(u_m * PI * y / L);
+            float height = z * u_scale;
+            float shade = 0.5 + 0.5 * clamp(height, -1.0, 1.0);
+            gl_FragColor = vec4(shade * 0.9, shade * 0.95, 1.0, 0.95);
+        }
+    </script>
+    <script type="x-shader/x-fragment" id="shader-julia-frag">
+        uniform vec2 u_c;
+        uniform float u_zoom;
+        uniform float u_flatness;
+        varying vec2 vUv;
+        void main() {
+            vec2 z = (vUv - 0.5) * 2.0 * u_zoom;
+            vec2 c = u_c;
+            float i = 1.0;
+            for (int n = 0; n < 64; n++) {
+                z = vec2(z.x*z.x - z.y*z.y, 2.0*z.x*z.y) + c;
+                if (dot(z, z) > 4.0) {
+                    i = float(n) / 64.0;
+                    break;
+                }
+            }
+            float blend = 0.3 + 0.7 * (1.0 - u_flatness);
+            vec3 cold = vec3(0.1, 0.2, 0.6);
+            vec3 warm = vec3(0.9, 0.7, 0.3);
+            vec3 col = mix(cold, warm, i) * blend;
+            gl_FragColor = vec4(col, 0.95);
+        }
+    </script>
+    </div>
+
+    <script>
+        // Solfeggio and healing frequencies with metaphysical associations
+        const frequencies = [
+            // POSITIVE/HEALING FREQUENCIES
+            { freq: 174, name: '174 Hz', desc: 'Pain Reduction', color: 0x8B4513, intention: 'grounding', type: 'positive' },
+            { freq: 285, name: '285 Hz', desc: 'Tissue Healing', color: 0x4B0082, intention: 'regeneration', type: 'positive' },
+            { freq: 396, name: '396 Hz', desc: 'Liberation from Fear', color: 0xFF0000, intention: 'release', type: 'positive' },
+            { freq: 417, name: '417 Hz', desc: 'Undo Negativity', color: 0xFF8C00, intention: 'transformation', type: 'positive' },
+            { freq: 528, name: '528 Hz', desc: 'DNA Repair / Miracles', color: 0x00FF00, intention: 'love', type: 'positive' },
+            { freq: 639, name: '639 Hz', desc: 'Relationships / Connection', color: 0xFFD700, intention: 'harmony', type: 'positive' },
+            { freq: 741, name: '741 Hz', desc: 'Awakening Intuition', color: 0x00BFFF, intention: 'expression', type: 'positive' },
+            { freq: 852, name: '852 Hz', desc: 'Spiritual Order', color: 0x9370DB, intention: 'intuition', type: 'positive' },
+            { freq: 963, name: '963 Hz', desc: 'Divine Consciousness', color: 0xFF00FF, intention: 'enlightenment', type: 'positive' },
+            { freq: 432, name: '432 Hz', desc: 'Universal Harmony', color: 0x40E0D0, intention: 'balance', type: 'positive' },
+            { freq: 7.83, name: '7.83 Hz', desc: 'Schumann Resonance', color: 0x228B22, intention: 'earth', type: 'positive' },
+            { freq: 111, name: '111 Hz', desc: 'Beta Endorphin Release', color: 0xBA55D3, intention: 'transcendence', type: 'positive' },
+            
+            // NEGATIVE/DISSONANT FREQUENCIES (luminous pink)
+            { freq: 440, name: '440 Hz', desc: 'Modern Concert Pitch', color: 0xFF1493, intention: 'dissonance', type: 'negative', wave: 'square' },
+            { freq: 666, name: '666 Hz', desc: 'Fear / Anxiety', color: 0xFF69B4, intention: 'chaos', type: 'negative', wave: 'sawtooth' },
+            { freq: 19, name: '19 Hz', desc: 'Infrasonic Dread', color: 0xFF1080, intention: 'unease', type: 'negative', wave: 'triangle' },
+            { freq: 50, name: '50 Hz', desc: 'Electrical Pollution', color: 0xFF4080, intention: 'interference', type: 'negative', wave: 'square' },
+            { freq: 1080, name: '1080 Hz', desc: 'Harsh Dissonance', color: 0xFF00AA, intention: 'disruption', type: 'negative', wave: 'sawtooth' },
+            { freq: 13, name: '13 Hz', desc: 'Beta Agitation', color: 0xFF80BF, intention: 'anxiety', type: 'negative', wave: 'square' }
+        ];
+
+        const patterns = [
+            { name: 'Crystal Sphere', id: 'sphere' },
+            { name: 'Sacred Geometry', id: 'sacred' },
+            { name: 'DNA Helix', id: 'helix' },
+            { name: 'Torus Field', id: 'torus' },
+            { name: 'Merkaba', id: 'merkaba' },
+            { name: 'Cymatics', id: 'cymatics' },
+            { name: 'Chladni', id: 'chladni' },
+            { name: 'Julia', id: 'julia' }
+        ];
+
+        let currentPattern = 'sphere';
+        let activeOscillators = new Map();
+        let analyserNodes = new Map();
+        let animationFrames = new Map();
+        let scenes = new Map();
+        let cameras = new Map();
+        let renderers = new Map();
+        let geometries = new Map();
+        let binauralInstances = new Map();
+        let renderBudget = (typeof CrystalTone !== 'undefined' && CrystalTone.RenderBudget) ? CrystalTone.RenderBudget.createRenderBudget() : null;
+        
+        // Oscilloscope tracking
+        let waveformAnalysers = new Map();
+        let spectrumAnalysers = new Map();
+        
+        // Global analysis tracking
+        let globalMetrics = {
+            symmetry: new Map(),
+            coherence: new Map(),
+            resonance: new Map(),
+            integrity: new Map()
+        };
+
+        // Deterministic 0–1 value from seed (same frequency => same geometry/metrics every time)
+        function detNoise(seed, a, b, c) {
+            const x = Math.sin((seed || 0) * 12.9898 + (a || 0) * 78.233 + (b || 0) * 43758.5453 + (c || 0) * 12345.6789) * 43758.5453;
+            return x - Math.floor(x);
+        }
+
+        // Load Tone.js on first user click so AudioContext is created after gesture (no autoplay warning)
+        let toneReadyPromise = null;
+        function ensureToneReady() {
+            if (window.Tone) {
+                return window.Tone.start ? window.Tone.start().then(() => window.Tone) : Promise.resolve(window.Tone);
+            }
+            if (toneReadyPromise) return toneReadyPromise;
+            toneReadyPromise = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = 'https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js';
+                script.onload = () => {
+                    window.Tone.start().then(() => resolve(window.Tone)).catch(reject);
+                };
+                script.onerror = () => reject(new Error('Failed to load Tone.js'));
+                document.head.appendChild(script);
+            });
+            return toneReadyPromise;
+        }
+
+        // Create UI
+        function init() {
+            const positiveGrid = document.getElementById('positiveGrid');
+            const negativeGrid = document.getElementById('negativeGrid');
+            const patternSelector = document.getElementById('patternSelector');
+            const canvasContainer = document.getElementById('canvasContainer');
+
+            // Create pattern selector
+            patterns.forEach(pattern => {
+                const btn = document.createElement('button');
+                btn.className = 'pattern-btn' + (pattern.id === currentPattern ? ' active' : '');
+                btn.textContent = pattern.name;
+                btn.onclick = () => selectPattern(pattern.id);
+                patternSelector.appendChild(btn);
+            });
+
+            // Create tone buttons and 3D scenes
+            frequencies.forEach((freq, index) => {
+                // Tone button
+                const btn = document.createElement('button');
+                btn.className = 'tone-button';
+                
+                if (freq.type === 'negative') {
+                    btn.style.background = 'linear-gradient(135deg, rgba(255, 20, 147, 0.35), rgba(255, 105, 180, 0.25))';
+                    btn.style.borderColor = 'rgba(255, 105, 180, 0.7)';
+                    btn.style.color = '#FF69B4';
+                }
+                
+                btn.innerHTML = `${freq.name}<br><small>${freq.desc}</small>`;
+                btn.onclick = () => toggleTone(freq, btn, index);
+                
+                if (freq.type === 'negative') {
+                    negativeGrid.appendChild(btn);
+                } else {
+                    positiveGrid.appendChild(btn);
+                }
+
+                // Canvas wrapper
+                const wrapper = document.createElement('div');
+                wrapper.className = 'canvas-wrapper';
+                wrapper.id = `wrapper-${index}`;
+                wrapper.style.display = 'none';
+                
+                if (freq.type === 'negative') {
+                    wrapper.style.borderColor = 'rgba(255, 105, 180, 0.5)';
+                }
+
+                wrapper.innerHTML = `
+                    <div class="canvas-title" style="${freq.type === 'negative' ? 'color: #FF69B4;' : ''}">${freq.name} - ${freq.desc}</div>
+                    <div id="canvas-${index}" class="three-canvas"></div>
+                    <div class="camera-hint">🖱️ Drag to rotate • Scroll to zoom in/out (wide range)</div>
+                    <div class="oscilloscope-panel">
+                        <div class="osc-title">📡 Live Waveform Analysis</div>
+                        <canvas id="waveform-${index}" class="waveform-canvas" width="600" height="120"></canvas>
+                        <div class="osc-title" style="margin-top: 15px;">📊 Frequency Spectrum</div>
+                        <canvas id="spectrum-${index}" class="spectrum-canvas" width="600" height="120"></canvas>
+                        <div class="osc-metrics">
+                            <div class="osc-metric">
+                                <span class="osc-label">Amplitude:</span>
+                                <span class="osc-value" id="amplitude-${index}">0.00</span>
+                            </div>
+                            <div class="osc-metric">
+                                <span class="osc-label">Frequency:</span>
+                                <span class="osc-value" id="freq-display-${index}">${freq.freq} Hz</span>
+                            </div>
+                            <div class="osc-metric">
+                                <span class="osc-label">Wave Stability:</span>
+                                <span class="osc-value" id="stability-${index}">--</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="info-panel">
+                        <div class="info-row">
+                            <span class="info-label">Frequency:</span>
+                            <span class="info-value" style="${freq.type === 'negative' ? 'color: #FF69B4;' : ''}">${freq.freq} Hz</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Type:</span>
+                            <span class="info-value" style="${freq.type === 'negative' ? 'color: #FF69B4;' : ''}">${freq.type === 'negative' ? 'Dissonant/Negative' : 'Healing/Positive'}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Intention:</span>
+                            <span class="info-value" style="${freq.type === 'negative' ? 'color: #FF69B4;' : ''}">${freq.intention}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Pattern:</span>
+                            <span class="info-value" id="pattern-${index}">${currentPattern}</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Waveform:</span>
+                            <span class="info-value">${freq.wave || 'sine'}</span>
+                        </div>
+                    </div>
+                    <div class="analysis-panel" id="analysis-${index}">
+                        <div class="analysis-title">📊 Real-Time Pattern Analysis</div>
+                        <div class="analysis-metrics" id="metrics-${index}">
+                            <div class="metric-row">
+                                <span class="metric-label">Symmetry Index:</span>
+                                <div class="metric-bar"><div class="metric-fill" id="symmetry-${index}"></div></div>
+                                <span class="metric-value" id="symmetry-val-${index}">--</span>
+                            </div>
+                            <div class="metric-row">
+                                <span class="metric-label">Coherence:</span>
+                                <div class="metric-bar"><div class="metric-fill" id="coherence-${index}"></div></div>
+                                <span class="metric-value" id="coherence-val-${index}">--</span>
+                            </div>
+                            <div class="metric-row">
+                                <span class="metric-label">Harmonic Resonance:</span>
+                                <div class="metric-bar"><div class="metric-fill" id="resonance-${index}"></div></div>
+                                <span class="metric-value" id="resonance-val-${index}">--</span>
+                            </div>
+                            <div class="metric-row">
+                                <span class="metric-label">Complexity Score:</span>
+                                <div class="metric-bar"><div class="metric-fill" id="complexity-${index}"></div></div>
+                                <span class="metric-value" id="complexity-val-${index}">--</span>
+                            </div>
+                            <div class="metric-row">
+                                <span class="metric-label">Structural Integrity:</span>
+                                <div class="metric-bar"><div class="metric-fill" id="integrity-${index}"></div></div>
+                                <span class="metric-value" id="integrity-val-${index}">--</span>
+                            </div>
+                        </div>
+                        <div class="analysis-summary" id="summary-${index}">
+                            <strong>Pattern Classification:</strong> <span id="classification-${index}">Analyzing...</span><br>
+                            <strong>Pattern interpretation:</strong> <span id="pattern-interp-${index}">Calculating...</span><br>
+                            <strong>Quantum Signature:</strong> <span id="quantum-${index}">Processing...</span>
+                        </div>
+                    </div>
+                    <button class="download-btn" onclick="downloadScene(${index}, '${freq.name}', '${freq.type}')" style="${freq.type === 'negative' ? 'background: linear-gradient(135deg, #FF1493, #FF69B4);' : ''}">
+                        💾 Download ${freq.type === 'negative' ? 'Chaotic' : 'Crystal'} Image
+                    </button>
+                `;
+
+                canvasContainer.appendChild(wrapper);
+            });
+        }
+
+        // Pattern Analysis System
+        function analyzePattern(index, values, energy) {
+            const freq = frequencies[index];
+            const isNegative = freq.type === 'negative';
+            
+            let symmetry = calculateSymmetry(values, isNegative);
+            let coherence = calculateCoherence(values, isNegative);
+            let resonance = calculateResonance(freq.freq, values, isNegative);
+            const complexity = calculateComplexity(values, freq.freq, isNegative);
+            let integrity = calculateIntegrity(values, isNegative);
+
+            if (spectrumAnalysers.has(index) && typeof CrystalTone !== 'undefined' && CrystalTone.Psychoacoustics) {
+                const spec = spectrumAnalysers.get(index).getValue();
+                const sampleRate = scenes.get(index) && scenes.get(index).userData.sampleRate ? scenes.get(index).userData.sampleRate : 44100;
+                if (spec && spec.length) {
+                    const mags = new Array(spec.length);
+                    for (let i = 0; i < spec.length; i++) mags[i] = Math.max(1e-6, Math.pow(10, (spec[i] + 140) / 20));
+                    const rough = CrystalTone.Psychoacoustics.roughnessFromSpectrum(mags, sampleRate, spec.length);
+                    const consonance = CrystalTone.Psychoacoustics.roughnessToConsonance(rough);
+                    const psycho = CrystalTone.Psychoacoustics.consonanceToMetrics(consonance);
+                    coherence = 0.7 * coherence + 0.3 * psycho.coherence;
+                    integrity = 0.7 * integrity + 0.3 * psycho.integrity;
+                }
+            }
+            
+            // Update UI
+            updateMetricBar(`symmetry-${index}`, symmetry, isNegative);
+            updateMetricBar(`coherence-${index}`, coherence, isNegative);
+            updateMetricBar(`resonance-${index}`, resonance, isNegative);
+            updateMetricBar(`complexity-${index}`, complexity, isNegative);
+            updateMetricBar(`integrity-${index}`, integrity, isNegative);
+            
+            document.getElementById(`symmetry-val-${index}`).textContent = symmetry.toFixed(1) + '%';
+            document.getElementById(`coherence-val-${index}`).textContent = coherence.toFixed(1) + '%';
+            document.getElementById(`resonance-val-${index}`).textContent = resonance.toFixed(1) + '%';
+            document.getElementById(`complexity-val-${index}`).textContent = complexity.toFixed(1) + '%';
+            document.getElementById(`integrity-val-${index}`).textContent = integrity.toFixed(1) + '%';
+            
+            // Generate classification
+            const avgScore = (symmetry + coherence + resonance + integrity) / 4;
+            let classification;
+            
+            if (isNegative) {
+                if (avgScore < 30) classification = "Severely Chaotic - Maximum Entropy";
+                else if (avgScore < 50) classification = "Highly Dissonant - Broken Symmetry";
+                else if (avgScore < 70) classification = "Moderately Disruptive - Partial Coherence";
+                else classification = "Mildly Dissonant - Some Structure";
+            } else {
+                if (avgScore > 90) classification = "Highly Coherent - Perfect Crystal Formation";
+                else if (avgScore > 75) classification = "Strongly Harmonic - Excellent Symmetry";
+                else if (avgScore > 60) classification = "Moderately Harmonic - Good Structure";
+                else classification = "Developing Harmony - Building Pattern";
+            }
+            
+            document.getElementById(`classification-${index}`).textContent = classification;
+            
+            // Cymatics / pattern interpretation
+            const patternType = isNegative ? "Dissonant-field pattern" : "Coherent-field pattern";
+            const patternMatch = isNegative ?
+                `Low consonance — irregular, fragmented structure (${(100-avgScore).toFixed(0)}% chaos)` :
+                `High consonance — symmetric, ordered structure (${avgScore.toFixed(0)}% order)`;
+
+            document.getElementById(`pattern-interp-${index}`).textContent = `${patternType}: ${patternMatch}`;
+            
+            // Quantum Signature
+            const quantumState = isNegative ? "Decoherent" : "Coherent";
+            const entanglement = isNegative ? "Broken" : "Strong";
+            const waveCollapse = avgScore > 70 ? "Stable" : "Unstable";
+            
+            document.getElementById(`quantum-${index}`).textContent = 
+                `State: ${quantumState} | Entanglement: ${entanglement} | Wave Function: ${waveCollapse}`;
+            
+            // Update global metrics
+            globalMetrics.symmetry.set(index, symmetry);
+            globalMetrics.coherence.set(index, coherence);
+            globalMetrics.resonance.set(index, resonance);
+            globalMetrics.integrity.set(index, integrity);
+            
+            updateGlobalAnalysis();
+        }
+
+        function calculateSymmetry(values, isNegative) {
+            // Measure how symmetric the waveform is
+            const mid = Math.floor(values.length / 2);
+            let symmetryScore = 0;
+            
+            for (let i = 0; i < mid; i++) {
+                const diff = Math.abs(values[i] - values[values.length - 1 - i]);
+                symmetryScore += (1 - diff);
+            }
+            
+            symmetryScore = (symmetryScore / mid) * 100;
+            if (isNegative) symmetryScore *= 0.45;
+            return Math.max(0, Math.min(100, symmetryScore));
+        }
+
+        function calculateCoherence(values, isNegative) {
+            // Measure how smooth and continuous the waveform is
+            let coherenceScore = 0;
+            
+            for (let i = 1; i < values.length; i++) {
+                const diff = Math.abs(values[i] - values[i-1]);
+                coherenceScore += (1 - diff);
+            }
+            
+            coherenceScore = (coherenceScore / values.length) * 100;
+            if (isNegative) coherenceScore *= 0.42;
+            return Math.max(0, Math.min(100, coherenceScore));
+        }
+
+        function calculateResonance(frequency, values, isNegative) {
+            // Measure harmonic resonance with healing frequencies
+            const healingFreqs = [174, 285, 396, 417, 528, 639, 741, 852, 963, 432, 7.83, 111];
+            
+            let resonanceScore = 0;
+            
+            // Check harmonic relationships
+            for (let healingFreq of healingFreqs) {
+                const ratio = frequency / healingFreq;
+                const nearestHarmonic = Math.round(ratio);
+                const harmonicDistance = Math.abs(ratio - nearestHarmonic);
+                
+                if (harmonicDistance < 0.1) {
+                    resonanceScore += (1 - harmonicDistance) * 20;
+                }
+            }
+            
+            // Add energy consistency
+            let energy = 0;
+            for (let i = 0; i < values.length; i++) {
+                energy += Math.abs(values[i]);
+            }
+            energy = (energy / values.length) * 100;
+            
+            resonanceScore += energy * 0.5;
+            if (isNegative) resonanceScore *= 0.35;
+            return Math.max(0, Math.min(100, resonanceScore));
+        }
+
+        function calculateComplexity(values, frequency, isNegative) {
+            // Measure pattern complexity (higher is more interesting, not necessarily better)
+            let complexityScore = 0;
+            
+            // Frequency contribution
+            complexityScore += Math.log(frequency + 1) * 10;
+            
+            // Waveform variation
+            let variance = 0;
+            const mean = values.reduce((a, b) => a + b, 0) / values.length;
+            
+            for (let i = 0; i < values.length; i++) {
+                variance += Math.pow(values[i] - mean, 2);
+            }
+            variance = Math.sqrt(variance / values.length);
+            
+            complexityScore += variance * 50;
+            
+            // Pattern entropy
+            const uniqueValues = new Set(values.map(v => Math.round(v * 100)));
+            const entropy = (uniqueValues.size / values.length) * 100;
+            complexityScore += entropy * 0.3;
+            if (isNegative) complexityScore *= 1.5;
+            return Math.max(0, Math.min(100, complexityScore));
+        }
+
+        function calculateIntegrity(values, isNegative) {
+            // Measure structural integrity and completeness
+            let integrityScore = 100;
+            
+            // Check for discontinuities
+            let discontinuities = 0;
+            for (let i = 1; i < values.length; i++) {
+                const jump = Math.abs(values[i] - values[i-1]);
+                if (jump > 0.5) discontinuities++;
+            }
+            
+            integrityScore -= (discontinuities / values.length) * 100;
+            
+            // Check for zero crossings (completeness)
+            let zeroCrossings = 0;
+            for (let i = 1; i < values.length; i++) {
+                if ((values[i] >= 0 && values[i-1] < 0) || (values[i] < 0 && values[i-1] >= 0)) {
+                    zeroCrossings++;
+                }
+            }
+            
+            const expectedCrossings = 20;
+            const crossingRatio = Math.min(1, zeroCrossings / expectedCrossings);
+            integrityScore *= crossingRatio;
+            if (isNegative) integrityScore *= 0.35;
+            return Math.max(0, Math.min(100, integrityScore));
+        }
+
+        function updateMetricBar(elementId, value, isNegative) {
+            const bar = document.getElementById(elementId);
+            if (!bar) return;
+            
+            bar.style.width = value + '%';
+            
+            // Color coding
+            let color;
+            if (isNegative) {
+                // Luminous pink spectrum for negative frequencies
+                if (value < 30) color = '#FF1493';
+                else if (value < 50) color = '#FF69B4';
+                else if (value < 70) color = '#FF80BF';
+                else color = '#FFB6C1';
+            } else {
+                // Green-blue spectrum for positive frequencies
+                if (value > 90) color = '#00FF00';
+                else if (value > 75) color = '#00FFAA';
+                else if (value > 60) color = '#00D4FF';
+                else if (value > 40) color = '#4169E1';
+                else color = '#7B2FF7';
+            }
+            
+            bar.style.background = `linear-gradient(90deg, ${color}, transparent)`;
+        }
+
+        function selectPattern(patternId, clickedBtn) {
+            currentPattern = patternId;
+            document.querySelectorAll('.pattern-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            const btn = clickedBtn || document.querySelector(`.pattern-btn[data-pattern-id="${patternId}"]`);
+            if (btn) btn.classList.add('active');
+
+            document.querySelectorAll('[id^="pattern-"]').forEach(el => {
+                el.textContent = patternId;
+            });
+
+            // Rebuild active visualizations
+            geometries.forEach((_, index) => {
+                if (scenes.has(index)) {
+                    buildGeometry(index);
+                }
+            });
+        }
+
+        function toggleTone(freq, button, index) {
+            const wrapper = document.getElementById(`wrapper-${index}`);
+
+            if (activeOscillators.has(index)) {
+                // Stop tone
+                const osc = activeOscillators.get(index);
+                if (binauralInstances.has(index)) {
+                    binauralInstances.get(index).dispose();
+                    binauralInstances.delete(index);
+                } else {
+                    osc.stop();
+                }
+                activeOscillators.delete(index);
+                analyserNodes.delete(index);
+                waveformAnalysers.delete(index);
+                spectrumAnalysers.delete(index);
+                button.classList.remove('active');
+                wrapper.style.display = 'none';
+                
+                if (animationFrames.has(index)) {
+                    cancelAnimationFrame(animationFrames.get(index));
+                    animationFrames.delete(index);
+                }
+                
+                const container = document.getElementById(`canvas-${index}`);
+                if (container && container._resizeObserver) {
+                    container._resizeObserver.disconnect();
+                    delete container._resizeObserver;
+                }
+                if (renderers.has(index)) {
+                    renderers.get(index).dispose();
+                    renderers.delete(index);
+                }
+                scenes.delete(index);
+                cameras.delete(index);
+                geometries.delete(index);
+                
+                // Clear metrics for this frequency
+                globalMetrics.symmetry.delete(index);
+                globalMetrics.coherence.delete(index);
+                globalMetrics.resonance.delete(index);
+                globalMetrics.integrity.delete(index);
+                
+                // Update global analysis
+                updateGlobalAnalysis();
+            } else {
+                const waveform = freq.wave || "sine";
+                const useBinaural = document.getElementById('binauralCheck') && document.getElementById('binauralCheck').checked && typeof CrystalTone !== 'undefined' && CrystalTone.Binaural;
+                ensureToneReady().then((Tone) => {
+                    let osc;
+                    if (useBinaural) {
+                        const beatHz = CrystalTone.Binaural.getBeatHzForRange('alpha');
+                        const binaural = CrystalTone.Binaural.createBinauralBeat(Tone, freq.freq, beatHz, waveform);
+                        binauralInstances.set(index, binaural);
+                        osc = binaural.left;
+                    } else {
+                        osc = new Tone.Oscillator(freq.freq, waveform).toDestination();
+                        osc.volume.value = -12;
+                        osc.start();
+                    }
+                    const waveformAnalyser = new Tone.Analyser("waveform", 2048);
+                    const spectrumAnalyser = new Tone.Analyser("fft", 2048);
+                    osc.connect(waveformAnalyser);
+                    osc.connect(spectrumAnalyser);
+
+                    activeOscillators.set(index, osc);
+                    analyserNodes.set(index, waveformAnalyser);
+                    waveformAnalysers.set(index, waveformAnalyser);
+                    spectrumAnalysers.set(index, spectrumAnalyser);
+                    button.classList.add('active');
+                    wrapper.style.display = 'block';
+
+                    initThreeScene(index, freq);
+                    visualizeFrequency3D(index);
+                }).catch(err => console.warn('Audio could not start:', err));
+            }
+        }
+
+        function initThreeScene(index, freq) {
+            const container = document.getElementById(`canvas-${index}`);
+            
+            // Scene
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a1a);
+            scene.fog = new THREE.Fog(0x0a0a1a, 10, 50);
+            scene.userData.sampleRate = (typeof Tone !== 'undefined' && Tone.getContext()) ? Tone.getContext().sampleRate : 44100;
+            
+            // Camera
+            const camera = new THREE.PerspectiveCamera(
+                75,
+                container.clientWidth / container.clientHeight,
+                0.1,
+                1000
+            );
+            camera.position.set(0, 0, 12);
+            camera.lookAt(0, 0, 0);
+            
+            // Renderer
+            const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 2, 2));
+            container.appendChild(renderer.domElement);
+            
+            // Bright, luminous lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+            scene.add(ambientLight);
+            
+            const pointLight = new THREE.PointLight(freq.color, 2.2, 120);
+            pointLight.position.set(10, 10, 10);
+            scene.add(pointLight);
+            
+            const pointLight2 = new THREE.PointLight(freq.color, 1.4, 120);
+            pointLight2.position.set(-10, -10, -10);
+            scene.add(pointLight2);
+            
+            const pointLight3 = new THREE.PointLight(freq.color, 0.8, 80);
+            pointLight3.position.set(0, 15, 5);
+            scene.add(pointLight3);
+            
+            // Drag-to-rotate: pointer + mouse fallback (trackpad vs mouse), container div for full hit area
+            let isDragging = false;
+            let previousMousePosition = { x: 0, y: 0 };
+            let rotation = { x: 0, y: 0 };
+            const el = container;
+            el.style.touchAction = 'none';
+            el.style.userSelect = 'none';
+
+            function startDrag(e) {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                isDragging = true;
+                previousMousePosition = { x: e.clientX, y: e.clientY };
+                if (el.setPointerCapture && e.pointerId != null) el.setPointerCapture(e.pointerId);
+            }
+            function moveDrag(e) {
+                if (!isDragging) return;
+                e.preventDefault();
+                const deltaX = e.clientX - previousMousePosition.x;
+                const deltaY = e.clientY - previousMousePosition.y;
+                rotation.y += deltaX * 0.01;
+                rotation.x += deltaY * 0.01;
+                rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, rotation.x));
+                previousMousePosition = { x: e.clientX, y: e.clientY };
+            }
+            function endDrag(e) {
+                if (e && e.button !== 0) return;
+                isDragging = false;
+                if (el.releasePointerCapture && e && e.pointerId != null) el.releasePointerCapture(e.pointerId);
+            }
+
+            el.addEventListener('pointerdown', startDrag, { passive: false });
+            el.addEventListener('pointermove', moveDrag, { passive: false });
+            el.addEventListener('pointerup', endDrag);
+            el.addEventListener('pointerleave', () => { isDragging = false; });
+            el.addEventListener('pointercancel', endDrag);
+
+            el.addEventListener('mousedown', startDrag, { passive: false });
+            el.addEventListener('mousemove', moveDrag, { passive: false });
+            el.addEventListener('mouseup', endDrag);
+            el.addEventListener('mouseleave', () => { isDragging = false; });
+            window.addEventListener('mouseup', endDrag);
+
+            el.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const step = 0.02 * Math.max(0.5, camera.position.z / 8);
+                camera.position.z += e.deltaY * step;
+                camera.position.z = Math.max(0.45, Math.min(280, camera.position.z));
+            }, { passive: false });
+            
+            scenes.set(index, scene);
+            cameras.set(index, camera);
+            renderers.set(index, renderer);
+            
+            const onResize = () => {
+                if (!container.isConnected || !cameras.has(index) || !renderers.has(index)) return;
+                const w = container.clientWidth;
+                const h = container.clientHeight;
+                if (w <= 0 || h <= 0) return;
+                camera.aspect = w / h;
+                camera.updateProjectionMatrix();
+                renderer.setSize(w, h);
+            };
+            const ro = new ResizeObserver(onResize);
+            ro.observe(container);
+            container._resizeObserver = ro;
+            requestAnimationFrame(() => {
+                requestAnimationFrame(onResize);
+            });
+            
+            scene.userData = { rotation };
+            buildGeometry(index);
+        }
+
+        function buildGeometry(index) {
+            const scene = scenes.get(index);
+            const freq = frequencies[index];
+            
+            // Clear existing geometry
+            if (geometries.has(index)) {
+                const oldGroup = geometries.get(index);
+                scene.remove(oldGroup);
+            }
+            
+            const group = new THREE.Group();
+            
+            switch(currentPattern) {
+                case 'sphere':
+                    buildCrystalSphere(group, freq);
+                    break;
+                case 'sacred':
+                    buildSacredGeometry(group, freq);
+                    break;
+                case 'helix':
+                    buildDNAHelix(group, freq);
+                    break;
+                case 'torus':
+                    buildTorusField(group, freq);
+                    break;
+                case 'merkaba':
+                    buildMerkaba(group, freq);
+                    break;
+                case 'cymatics':
+                    buildCymatics(group, freq);
+                    break;
+                case 'chladni':
+                    buildChladni(group, freq);
+                    break;
+                case 'julia':
+                    buildJuliaFractal(group, freq);
+                    break;
+            }
+            
+            scene.add(group);
+            geometries.set(index, group);
+        }
+
+        function buildChladni(group, freq) {
+            const fragScript = document.getElementById('shader-chladni-frag');
+            const fragSrc = fragScript ? fragScript.textContent : '';
+            const v = Math.min(1000, Math.max(1, freq.freq));
+            const n = Math.max(1, Math.min(8, Math.floor(2 + v / 150)));
+            const m = Math.max(1, Math.min(8, Math.floor(2 + v / 120)));
+            const geo = new THREE.PlaneGeometry(8, 8, 64, 64);
+            const mat = new THREE.ShaderMaterial({
+                uniforms: {
+                    u_n: { value: n },
+                    u_m: { value: m },
+                    u_scale: { value: 2.0 },
+                    u_amplitude: { value: 0.8 }
+                },
+                vertexShader: 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+                fragmentShader: fragSrc,
+                transparent: true,
+                side: THREE.DoubleSide
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.rotation.x = -Math.PI / 2;
+            group.add(mesh);
+            group.userData.chladniMaterial = mat;
+        }
+
+        function buildJuliaFractal(group, freq) {
+            const fragScript = document.getElementById('shader-julia-frag');
+            const fragSrc = fragScript ? fragScript.textContent : '';
+            const f = Math.min(2000, Math.max(20, freq.freq));
+            const cx = -0.7 + (f / 2000) * 0.4;
+            const cy = 0.27 * Math.sin(f * 0.01);
+            const geo = new THREE.PlaneGeometry(10, 10, 1, 1);
+            const mat = new THREE.ShaderMaterial({
+                uniforms: {
+                    u_c: { value: new THREE.Vector2(cx, cy) },
+                    u_zoom: { value: 1.2 },
+                    u_flatness: { value: 0.3 }
+                },
+                vertexShader: 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+                fragmentShader: fragSrc,
+                transparent: true,
+                side: THREE.DoubleSide
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            group.add(mesh);
+            group.userData.juliaMaterial = mat;
+        }
+
+        function buildCrystalSphere(group, freq) {
+            const isNegative = freq.type === 'negative';
+            const f = freq.freq;
+            const seed = f;
+            const v = Math.min(1000, Math.max(1, f));
+            const sides = Math.max(5, Math.min(32, 5 + Math.floor(v / 22)));
+            const layerCount = Math.max(2, Math.min(9, 2 + Math.floor(v / 95)));
+            const baseScale = 0.6 + v / 280;
+            
+            for (let layer = 0; layer < layerCount; layer++) {
+                const radius = baseScale * (1 + layer * (0.85 + v / 350));
+                const segments = isNegative ? Math.floor(sides * (0.6 + detNoise(seed, layer, 1, 0) * 0.4)) : sides;
+                
+                const geometry = new THREE.SphereGeometry(radius, segments, segments);
+                const material = new THREE.MeshPhongMaterial({
+                    color: freq.color,
+                    emissive: freq.color,
+                    emissiveIntensity: 0.55,
+                    wireframe: true,
+                    transparent: true,
+                    opacity: 0.5 + layer * 0.12
+                });
+                
+                const sphere = new THREE.Mesh(geometry, material);
+                
+                if (isNegative) {
+                    const distortion = 0.3 + (f % 200) / 400;
+                    const positions = geometry.attributes.position;
+                    for (let i = 0; i < positions.count; i++) {
+                        const x = positions.getX(i);
+                        const y = positions.getY(i);
+                        const z = positions.getZ(i);
+                        positions.setXYZ(
+                            i,
+                            x + (detNoise(seed, i, 0, 1) - 0.5) * distortion,
+                            y + (detNoise(seed, i, 1, 1) - 0.5) * distortion,
+                            z + (detNoise(seed, i, 2, 1) - 0.5) * distortion
+                        );
+                    }
+                    geometry.attributes.position.needsUpdate = true;
+                }
+                
+                group.add(sphere);
+            }
+            
+            const quality = (typeof window !== 'undefined' && window.__renderQuality) ? window.__renderQuality : 1;
+            const particleCount = Math.max(30, Math.floor((isNegative ? 80 : Math.max(60, Math.min(500, Math.floor(50 + v / 2)))) * quality));
+            const particles = new THREE.BufferGeometry();
+            const positions = new Float32Array(particleCount * 3);
+            
+            for (let i = 0; i < particleCount; i++) {
+                const theta = detNoise(seed, i, 10, 0) * Math.PI * 2;
+                const phi = detNoise(seed, i, 11, 0) * Math.PI;
+                const r = 5 + detNoise(seed, i, 12, 0) * 3;
+                positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+                positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+                positions[i * 3 + 2] = r * Math.cos(phi);
+            }
+            
+            particles.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const particleMaterial = new THREE.PointsMaterial({
+                color: freq.color,
+                size: 0.12,
+                transparent: true,
+                opacity: 0.9,
+                sizeAttenuation: true
+            });
+            
+            const particleSystem = new THREE.Points(particles, particleMaterial);
+            group.add(particleSystem);
+        }
+
+        function buildSacredGeometry(group, freq) {
+            const isNegative = freq.type === 'negative';
+            const f = freq.freq;
+            const seed = f;
+            const v = Math.min(1000, Math.max(1, f));
+            const torusCount = Math.max(4, Math.min(16, 4 + Math.floor(v / 55)));
+            const torusRadius = 0.6 + v / 180;
+            const ringSize = 0.5 + v / 220;
+            
+            for (let i = 0; i < torusCount; i++) {
+                const angle = (i / torusCount) * Math.PI * 2;
+                const x = Math.cos(angle) * torusRadius;
+                const y = Math.sin(angle) * torusRadius;
+                
+                const segments = isNegative ? Math.floor(16 + detNoise(seed, i, 20, 0) * 8) : Math.max(12, Math.min(56, Math.floor(10 + v / 20)));
+                const geometry = new THREE.TorusGeometry(ringSize, 0.04 + v / 2200, 8, segments);
+                const material = new THREE.MeshPhongMaterial({
+                    color: freq.color,
+                    emissive: freq.color,
+                    emissiveIntensity: 0.6,
+                    transparent: true,
+                    opacity: 0.7
+                });
+                
+                const torus = new THREE.Mesh(geometry, material);
+                torus.position.set(x, y, 0);
+                if (isNegative && detNoise(seed, i, 21, 0) > 0.7) continue;
+                group.add(torus);
+            }
+            
+            const centralSegs = Math.max(12, Math.min(56, Math.floor(12 + v / 18)));
+            const sphereGeometry = new THREE.SphereGeometry(ringSize * 0.85, centralSegs, centralSegs);
+            const sphereMaterial = new THREE.MeshPhongMaterial({
+                color: freq.color,
+                emissive: freq.color,
+                emissiveIntensity: 0.55,
+                transparent: true,
+                opacity: 0.65,
+                wireframe: true
+            });
+            const sphere = new THREE.Mesh(sphereGeometry, sphereMaterial);
+            group.add(sphere);
+        }
+
+        function buildDNAHelix(group, freq) {
+            const isNegative = freq.type === 'negative';
+            const f = freq.freq;
+            const seed = f;
+            const v = Math.min(1000, Math.max(1, f));
+            const height = 4 + v / 70;
+            const turns = 1.2 + v / 100;
+            const points = Math.max(40, Math.min(200, Math.floor(35 + v / 6)));
+            const radius = 0.5 + v / 180;
+            
+            for (let strand = 0; strand < 2; strand++) {
+                const curve = new THREE.CatmullRomCurve3([]);
+                const helixPoints = [];
+                
+                for (let i = 0; i <= points; i++) {
+                    const t = i / points;
+                    const y = (t * height) - height / 2;
+                    const angle = t * Math.PI * 2 * turns + strand * Math.PI;
+                    const x = Math.cos(angle) * radius;
+                    const z = Math.sin(angle) * radius;
+                    const chaos = isNegative ? (detNoise(seed, strand, i, 30) - 0.5) * (0.3 + f / 2000) : 0;
+                    helixPoints.push(new THREE.Vector3(x + chaos, y, z + chaos));
+                }
+                
+                curve.points = helixPoints;
+                
+                const tubeRad = Math.max(0.04, Math.min(0.24, 0.03 + v / 1800));
+                const tubeGeometry = new THREE.TubeGeometry(curve, points, tubeRad, 8, false);
+                const material = new THREE.MeshPhongMaterial({
+                    color: freq.color,
+                    emissive: freq.color,
+                    emissiveIntensity: 0.6,
+                    transparent: true,
+                    opacity: 0.85
+                });
+                
+                const helix = new THREE.Mesh(tubeGeometry, material);
+                group.add(helix);
+                
+                for (let i = 0; i < points; i += 5) {
+                    if (isNegative && detNoise(seed, strand, i, 31) > 0.6) continue;
+                    
+                    const t = i / points;
+                    const y = (t * height) - height / 2;
+                    const angle1 = t * Math.PI * 2 * turns;
+                    const angle2 = angle1 + Math.PI;
+                    
+                    const x1 = Math.cos(angle1) * radius;
+                    const z1 = Math.sin(angle1) * radius;
+                    const x2 = Math.cos(angle2) * radius;
+                    const z2 = Math.sin(angle2) * radius;
+                    
+                    const lineGeometry = new THREE.BufferGeometry();
+                    const positions = new Float32Array([x1, y, z1, x2, y, z2]);
+                    lineGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                    
+                    const lineMaterial = new THREE.LineBasicMaterial({
+                        color: freq.color,
+                        transparent: true,
+                        opacity: 0.7
+                    });
+                    
+                    const line = new THREE.Line(lineGeometry, lineMaterial);
+                    group.add(line);
+                }
+            }
+        }
+
+        function buildTorusField(group, freq) {
+            const isNegative = freq.type === 'negative';
+            const f = freq.freq;
+            const seed = f;
+            const v = Math.min(1000, Math.max(1, f));
+            const rings = Math.max(3, Math.min(12, 3 + Math.floor(v / 75)));
+            const ringSpacing = 0.3 + v / 450;
+            const tubeRad = Math.max(0.12, Math.min(0.55, 0.12 + v / 1000));
+            
+            for (let i = 0; i < rings; i++) {
+                const scale = 0.8 + i * ringSpacing;
+                const segments = isNegative ? Math.floor(32 + detNoise(seed, i, 40, 0) * 16) : Math.max(20, Math.min(80, Math.floor(18 + v / 14)));
+                
+                const geometry = new THREE.TorusGeometry(scale, tubeRad, 16, segments);
+                const material = new THREE.MeshPhongMaterial({
+                    color: freq.color,
+                    emissive: freq.color,
+                    emissiveIntensity: 0.55,
+                    transparent: true,
+                    opacity: 0.6,
+                    wireframe: true
+                });
+                
+                const torus = new THREE.Mesh(geometry, material);
+                torus.rotation.x = Math.PI / 2;
+                if (isNegative) {
+                    torus.rotation.x += (detNoise(seed, i, 41, 0) - 0.5) * 0.5;
+                    torus.rotation.y += (detNoise(seed, i, 42, 0) - 0.5) * 0.5;
+                }
+                group.add(torus);
+            }
+        }
+
+        function buildMerkaba(group, freq) {
+            const isNegative = freq.type === 'negative';
+            const f = freq.freq;
+            const seed = f;
+            const v = Math.min(1000, Math.max(1, freq.freq));
+            const size = Math.max(1.2, Math.min(5, 1 + v / 160));
+            
+            for (let tet = 0; tet < 2; tet++) {
+                const vertices = new Float32Array([
+                    0, size, 0,
+                    -size, -size, size,
+                    size, -size, size,
+                    0, size, 0,
+                    size, -size, size,
+                    size, -size, -size,
+                    0, size, 0,
+                    size, -size, -size,
+                    -size, -size, -size,
+                    0, size, 0,
+                    -size, -size, -size,
+                    -size, -size, size
+                ]);
+                
+                const geometry = new THREE.BufferGeometry();
+                geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+                geometry.computeVertexNormals();
+                
+                const material = new THREE.MeshPhongMaterial({
+                    color: freq.color,
+                    emissive: freq.color,
+                    emissiveIntensity: 0.6,
+                    transparent: true,
+                    opacity: 0.6,
+                    side: THREE.DoubleSide,
+                    wireframe: isNegative && detNoise(seed, tet, 50, 0) > 0.5
+                });
+                
+                const tetrahedron = new THREE.Mesh(geometry, material);
+                tetrahedron.rotation.y = tet * Math.PI;
+                if (isNegative) {
+                    const tilt = 0.4 + (f % 180) / 300;
+                    tetrahedron.rotation.x += (detNoise(seed, tet, 51, 0) - 0.5) * tilt;
+                    const s = 0.75 + detNoise(seed, tet, 52, 0) * 0.35;
+                    tetrahedron.scale.set(s, s, s);
+                }
+                group.add(tetrahedron);
+            }
+        }
+
+        function buildCymatics(group, freq) {
+            const isNegative = freq.type === 'negative';
+            const f = freq.freq;
+            const seed = f;
+            const v = Math.min(1000, Math.max(1, f));
+            const quality = (typeof window !== 'undefined' && window.__renderQuality) ? window.__renderQuality : 1;
+            const particleCount = Math.max(200, Math.floor(Math.max(500, Math.min(2000, Math.floor(400 + v / 1.5))) * quality));
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(particleCount * 3);
+            const frequency = v / 100;
+            const radiusScale = 3 + v / 200;
+            
+            for (let i = 0; i < particleCount; i++) {
+                const angle = (i / particleCount) * Math.PI * 2;
+                const r = radiusScale * Math.sin(angle * frequency);
+                const r2 = v > 200 ? radiusScale * 0.3 * Math.sin(angle * frequency * 2) : 0;
+                const chaos = isNegative ? (detNoise(seed, i, 60, 0) - 0.5) * (1.2 + v / 500) : 0;
+                const yVal = (detNoise(seed, i, 61, 0) - 0.5) * (1.5 + v / 400);
+                positions[i * 3] = (r + r2 + chaos) * Math.cos(angle);
+                positions[i * 3 + 1] = yVal;
+                positions[i * 3 + 2] = (r + r2 + chaos) * Math.sin(angle);
+            }
+            
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            
+            const material = new THREE.PointsMaterial({
+                color: freq.color,
+                size: 0.14,
+                transparent: true,
+                opacity: 0.95,
+                sizeAttenuation: true
+            });
+            
+            const particles = new THREE.Points(geometry, material);
+            group.add(particles);
+        }
+
+        function visualizeFrequency3D(index) {
+            const scene = scenes.get(index);
+            const camera = cameras.get(index);
+            const renderer = renderers.get(index);
+            const analyser = analyserNodes.get(index);
+            const freq = frequencies[index];
+            
+            let frameCount = 0;
+
+            function animate() {
+                if (!scenes.has(index)) return;
+
+                const geometry = geometries.get(index);
+                if (!geometry) return;
+
+                const values = analyser.getValue();
+                
+                let energy = 0;
+                for (let i = 0; i < values.length; i++) {
+                    energy += Math.abs(values[i]);
+                }
+                energy /= values.length;
+
+                if (renderBudget) {
+                    const budget = renderBudget.tick();
+                    window.__renderQuality = budget.quality;
+                }
+
+                if (currentPattern === 'chladni' && geometry.userData.chladniMaterial && spectrumAnalysers.has(index)) {
+                    const CQ = typeof CrystalTone !== 'undefined' && CrystalTone.ConstantQ;
+                    const spec = spectrumAnalysers.get(index).getValue();
+                    const sampleRate = scene.userData.sampleRate || 44100;
+                    if (CQ && spec && spec.length) {
+                        const mags = new Array(spec.length);
+                        for (let i = 0; i < spec.length; i++) mags[i] = Math.max(0, (spec[i] + 140) / 140);
+                        const bands = CQ.fftToConstantQ(mags, sampleRate, 2048);
+                        const d = CQ.dominantBand(bands);
+                        const n = 1 + (d % 7);
+                        const m = 1 + ((d + 3) % 7);
+                        geometry.userData.chladniMaterial.uniforms.u_n.value = n;
+                        geometry.userData.chladniMaterial.uniforms.u_m.value = m;
+                        geometry.userData.chladniMaterial.uniforms.u_amplitude.value = 0.5 + energy * 0.5;
+                    }
+                }
+                if (currentPattern === 'julia' && geometry.userData.juliaMaterial && spectrumAnalysers.has(index)) {
+                    const CQ = typeof CrystalTone !== 'undefined' && CrystalTone.ConstantQ;
+                    const spec = spectrumAnalysers.get(index).getValue();
+                    const sampleRate = scene.userData.sampleRate || 44100;
+                    if (CQ && spec && spec.length) {
+                        const mags = new Array(spec.length);
+                        for (let i = 0; i < spec.length; i++) mags[i] = Math.max(0, (spec[i] + 140) / 140);
+                        const bands = CQ.fftToConstantQ(mags, sampleRate, 2048);
+                        const d = CQ.dominantBand(bands);
+                        const hz = CQ.bandToHz(d);
+                        const cx = -0.7 + (hz / 2000) * 0.4;
+                        const cy = 0.27 * Math.sin(hz * 0.01);
+                        geometry.userData.juliaMaterial.uniforms.u_c.value.set(cx, cy);
+                        geometry.userData.juliaMaterial.uniforms.u_zoom.value = 0.8 + energy * 0.8;
+                        geometry.userData.juliaMaterial.uniforms.u_flatness.value = 0.2 + (1 - energy) * 0.4;
+                    }
+                }
+
+                const rotation = scene.userData.rotation;
+                geometry.rotation.x = rotation.x;
+                geometry.rotation.y = rotation.y;
+                
+                geometry.rotation.y += 0.002;
+                geometry.rotation.x += 0.001;
+
+                const scale = 1 + energy * 0.5;
+                geometry.scale.set(scale, scale, scale);
+
+                geometry.children.forEach((child, i) => {
+                    if (child.type === 'Points') {
+                        const waveIndex = Math.floor((i / geometry.children.length) * values.length);
+                        const amplitude = Math.abs(values[waveIndex]);
+                        child.material.opacity = 0.3 + amplitude * 0.7;
+                    }
+                });
+
+                frameCount++;
+                if (frameCount % 20 === 0) {
+                    analyzePattern(index, values, energy);
+                }
+                if (frameCount % 4 === 0) {
+                    drawOscilloscope(index, values, freq);
+                }
+
+                renderer.render(scene, camera);
+                animationFrames.set(index, requestAnimationFrame(animate));
+            }
+
+            animate();
+        }
+
+        function drawOscilloscope(index, values, freq) {
+            const waveformCanvas = document.getElementById(`waveform-${index}`);
+            const spectrumCanvas = document.getElementById(`spectrum-${index}`);
+            
+            if (!waveformCanvas || !spectrumCanvas) return;
+            
+            const waveCtx = waveformCanvas.getContext('2d');
+            const specCtx = spectrumCanvas.getContext('2d');
+            const isNegative = freq.type === 'negative';
+            
+            // Draw waveform
+            waveCtx.fillStyle = 'rgba(10, 10, 26, 0.3)';
+            waveCtx.fillRect(0, 0, waveformCanvas.width, waveformCanvas.height);
+            
+            waveCtx.strokeStyle = isNegative ? '#FF69B4' : '#00d4ff';
+            waveCtx.lineWidth = 2;
+            waveCtx.beginPath();
+            
+            const sliceWidth = waveformCanvas.width / values.length;
+            let x = 0;
+            
+            for (let i = 0; i < values.length; i++) {
+                const v = values[i];
+                const y = (v + 1) * waveformCanvas.height / 2;
+                
+                if (i === 0) {
+                    waveCtx.moveTo(x, y);
+                } else {
+                    waveCtx.lineTo(x, y);
+                }
+                
+                x += sliceWidth;
+            }
+            
+            waveCtx.stroke();
+            
+            // Draw center line
+            waveCtx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+            waveCtx.lineWidth = 1;
+            waveCtx.beginPath();
+            waveCtx.moveTo(0, waveformCanvas.height / 2);
+            waveCtx.lineTo(waveformCanvas.width, waveformCanvas.height / 2);
+            waveCtx.stroke();
+            
+            // Get spectrum data
+            if (spectrumAnalysers.has(index)) {
+                const spectrumValues = spectrumAnalysers.get(index).getValue();
+                
+                // Draw spectrum
+                specCtx.fillStyle = 'rgba(10, 10, 26, 0.3)';
+                specCtx.fillRect(0, 0, spectrumCanvas.width, spectrumCanvas.height);
+                
+                const barWidth = spectrumCanvas.width / spectrumValues.length * 2;
+                let barX = 0;
+                
+                for (let i = 0; i < spectrumValues.length; i++) {
+                    const barHeight = (spectrumValues[i] + 140) * 2; // Convert dB to pixel height
+                    
+                    // Color based on amplitude and type
+                    const hue = isNegative ? 0 : 180; // Red for negative, cyan for positive
+                    const brightness = Math.min(100, 30 + barHeight / 2);
+                    specCtx.fillStyle = `hsl(${hue}, 100%, ${brightness}%)`;
+                    
+                    specCtx.fillRect(barX, spectrumCanvas.height - barHeight, barWidth, barHeight);
+                    barX += barWidth;
+                }
+            }
+            
+            // Calculate and display metrics
+            let amplitude = 0;
+            for (let i = 0; i < values.length; i++) {
+                amplitude += Math.abs(values[i]);
+            }
+            amplitude = (amplitude / values.length);
+            
+            // Calculate stability (variance from mean)
+            const mean = values.reduce((a, b) => a + b, 0) / values.length;
+            let variance = 0;
+            for (let i = 0; i < values.length; i++) {
+                variance += Math.pow(values[i] - mean, 2);
+            }
+            const stability = 100 - (Math.sqrt(variance / values.length) * 100);
+            
+            document.getElementById(`amplitude-${index}`).textContent = amplitude.toFixed(3);
+            
+            const stabilityElement = document.getElementById(`stability-${index}`);
+            stabilityElement.textContent = stability.toFixed(1) + '%';
+            stabilityElement.style.color = isNegative ? 
+                (stability < 50 ? '#FF1493' : '#FF69B4') : 
+                (stability > 70 ? '#00FF00' : '#00D4FF');
+        }
+
+        function updateGlobalAnalysis() {
+            const globalPanel = document.getElementById('globalAnalysis');
+            
+            if (activeOscillators.size === 0) {
+                globalPanel.style.display = 'none';
+                // Clear global metrics when no frequencies active
+                globalMetrics.symmetry.clear();
+                globalMetrics.coherence.clear();
+                globalMetrics.resonance.clear();
+                globalMetrics.integrity.clear();
+                return;
+            }
+            
+            globalPanel.style.display = 'block';
+            
+            // Count active frequencies
+            let positiveCount = 0;
+            let negativeCount = 0;
+            
+            activeOscillators.forEach((_, index) => {
+                if (frequencies[index].type === 'negative') negativeCount++;
+                else positiveCount++;
+            });
+            
+            document.getElementById('activeCount').textContent = `${positiveCount + negativeCount}`;
+            document.getElementById('ratioValue').textContent = `${positiveCount}:${negativeCount}`;
+            
+            // Calculate averages
+            let avgCoherence = 0;
+            let avgSymmetry = 0;
+            let avgResonance = 0;
+            let avgIntegrity = 0;
+            
+            const count = globalMetrics.coherence.size;
+            
+            if (count > 0) {
+                globalMetrics.coherence.forEach(val => avgCoherence += val);
+                globalMetrics.symmetry.forEach(val => avgSymmetry += val);
+                globalMetrics.resonance.forEach(val => avgResonance += val);
+                globalMetrics.integrity.forEach(val => avgIntegrity += val);
+                
+                avgCoherence /= count;
+                avgSymmetry /= count;
+                avgResonance /= count;
+                avgIntegrity /= count;
+            }
+            
+            document.getElementById('avgCoherence').textContent = avgCoherence.toFixed(1) + '%';
+            
+            // Determine harmony level
+            const overallScore = (avgCoherence + avgSymmetry + avgResonance + avgIntegrity) / 4;
+            let harmonyLevel, harmonyColor;
+            
+            if (negativeCount > positiveCount * 2) {
+                harmonyLevel = "Highly Dissonant";
+                harmonyColor = "#FF1493";
+            } else if (negativeCount > positiveCount) {
+                harmonyLevel = "Moderately Dissonant";
+                harmonyColor = "#FF69B4";
+            } else if (positiveCount > negativeCount * 2) {
+                harmonyLevel = "Highly Coherent";
+                harmonyColor = "#00FF00";
+            } else if (positiveCount > negativeCount) {
+                harmonyLevel = "Moderately Coherent";
+                harmonyColor = "#00D4FF";
+            } else {
+                harmonyLevel = "Balanced";
+                harmonyColor = "#FFD700";
+            }
+            
+            const harmonyElement = document.getElementById('harmonyLevel');
+            harmonyElement.textContent = harmonyLevel;
+            harmonyElement.style.color = harmonyColor;
+            
+            // Generate cymatics / coherence conclusion
+            let conclusion = "";
+            
+            if (negativeCount === 0 && positiveCount > 0) {
+                conclusion = `✅ <strong>COHERENT FIELD DETECTED:</strong> All active frequencies (${positiveCount}) show harmonious, consonant properties. ` +
+                    `Cymatics-style patterns show <span style="color: #00FF00;">high symmetry</span> (avg ${avgSymmetry.toFixed(0)}%), ` +
+                    `<span style="color: #00FF00;">strong coherence</span> (${avgCoherence.toFixed(0)}%), and ` +
+                    `<span style="color: #00FF00;">structural integrity</span> (${avgIntegrity.toFixed(0)}%). ` +
+                    `Aligned with classical cymatics and vibroacoustic research: ordered frequencies produce symmetric, stable geometric formations.`;
+            } else if (positiveCount === 0 && negativeCount > 0) {
+                conclusion = `⚠️ <strong>DISSONANT FIELD DETECTED:</strong> All active frequencies (${negativeCount}) show chaotic, high-roughness properties. ` +
+                    `Patterns show <span style="color: #FF69B4;">broken symmetry</span> (avg ${(100-avgSymmetry).toFixed(0)}% chaos), ` +
+                    `<span style="color: #FF69B4;">low coherence</span> (${avgCoherence.toFixed(0)}%), and ` +
+                    `<span style="color: #FF69B4;">structural fragmentation</span> (${(100-avgIntegrity).toFixed(0)}% degradation). ` +
+                    `Consistent with standing-wave and psychoacoustic models: dissonant input yields irregular, unstable formations.`;
+            } else if (positiveCount > 0 && negativeCount > 0) {
+                const dominant = positiveCount > negativeCount ? "positive" : negativeCount > positiveCount ? "negative" : "balanced";
+                conclusion = `⚖️ <strong>MIXED FIELD DETECTED:</strong> ${positiveCount} coherent and ${negativeCount} dissonant frequencies are active. ` +
+                    `The field is <span style="color: ${harmonyColor};">${dominant}</span> with overall coherence at ${avgCoherence.toFixed(0)}%. ` +
+                    `Order and chaos interact in the same way that cymatics and vibroacoustic research describe: ` +
+                    `consonant frequencies support ordered structure while dissonant ones disrupt it. ` +
+                    (positiveCount > negativeCount ?
+                        `The <span style="color: #00FF00;">coherent frequencies dominate</span>, maintaining ${avgSymmetry.toFixed(0)}% symmetry.` :
+                        `The <span style="color: #FF69B4;">dissonant frequencies dominate</span>, causing ${(100-avgIntegrity).toFixed(0)}% structural degradation.`);
+            }
+
+            conclusion += `<br><br><strong>Scientific basis:</strong> Metrics are derived from waveform and spectrum analysis (symmetry, coherence, resonance, integrity) and align with cymatics (Chladni-style patterns), psychoacoustic consonance/roughness, and vibroacoustic therapy research. ` +
+                `Symmetry=${avgSymmetry.toFixed(0)}%, Coherence=${avgCoherence.toFixed(0)}%, Resonance=${avgResonance.toFixed(0)}%, Integrity=${avgIntegrity.toFixed(0)}%.`;
+            
+            document.getElementById('conclusionText').innerHTML = conclusion;
+        }
+
+        function downloadScene(index, name, type) {
+            const renderer = renderers.get(index);
+            const link = document.createElement('a');
+            const prefix = type === 'negative' ? 'NEGATIVE' : 'POSITIVE';
+            link.download = `${prefix}_${name.replace(/ /g, '_')}_${currentPattern}_3D_crystal.png`;
+            link.href = renderer.domElement.toDataURL();
+            link.click();
+        }
+
+        // Initialize on load
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+node_modules
+.env
+.git
+*.log
+.DS_Store
+docs
+compass.md
+IDEAS.md
+AGENTS.md
+package-lock.json
+index.js
